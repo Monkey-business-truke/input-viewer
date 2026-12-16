@@ -11,6 +11,11 @@
     "version": "v1.0.0",
     "developer": "Monkey Business",
     "description": "Minimal dark-mode jump input overlay with configurable position, scale, and CPS display.",
+"tags": [
+    "utility",
+    "interface",
+    "offline"
+],,
     "dependencies": {
         "geode.node-ids": ">=v1.23.3"
     },
