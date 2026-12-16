@@ -1,0 +1,64 @@
+{
+    "geode": "6.1.0",
+    "gd": {
+        "win": "2.2091",
+        "android": "2.2091",
+        "mac": "2.2091",
+        "ios": "2.2091"
+    },
+    "id": "monkey-business.input-viewer",
+    "name": "Input Viewer",
+    "version": "v1.0.0",
+    "developer": "Monkey Business",
+    "description": "Minimal dark-mode jump input overlay with configurable position, scale, and CPS display.",
+    "dependencies": {
+        "geode.node-ids": ">=v1.23.3"
+    },
+    "settings": {
+        "position-x": {
+            "name": "Horizontal Position",
+            "description": "Overlay position from the left edge, in percent.",
+            "type": "float",
+            "default": 5.0,
+            "min": 0.0,
+            "max": 100.0,
+            "control": {
+                "slider": true,
+                "slider-step": 1.0,
+                "input": true
+            }
+        },
+        "position-y": {
+            "name": "Vertical Position",
+            "description": "Overlay position from the bottom edge, in percent.",
+            "type": "float",
+            "default": 13.0,
+            "min": 0.0,
+            "max": 100.0,
+            "control": {
+                "slider": true,
+                "slider-step": 1.0,
+                "input": true
+            }
+        },
+        "ui-scale": {
+            "name": "UI Scale",
+            "description": "Scale the entire input viewer, including the keycap and text.",
+            "type": "float",
+            "default": 1.0,
+            "min": 0.5,
+            "max": 2.0,
+            "control": {
+                "slider": true,
+                "slider-step": 0.05,
+                "input": true
+            }
+        },
+        "show-cps": {
+            "name": "Show CPS Counter",
+            "description": "Show or hide the rolling one-second CPS counter.",
+            "type": "bool",
+            "default": true
+        }
+    }
+}
