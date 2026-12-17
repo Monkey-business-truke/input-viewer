@@ -1,8 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
-#include <Geode/utils/Keyboard.hpp>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -16,59 +14,7 @@ class InputViewerOverlay;
 
 namespace {
     using Clock = std::chrono::steady_clock;
-
-    struct PendingPhysicalInput {
-        int source;
-        bool down;
-        Clock::time_point time;
-    };
-
     InputViewerOverlay* g_overlay = nullptr;
-    std::deque<PendingPhysicalInput> g_pendingInputs;
-
-    void rememberPhysicalInput(int source, bool down) {
-        const auto now = Clock::now();
-
-        // Discard stale events so an unrelated key press cannot be matched
-        // to a later gameplay input.
-        while (!g_pendingInputs.empty() &&
-               now - g_pendingInputs.front().time > std::chrono::milliseconds(200)) {
-            g_pendingInputs.pop_front();
-        }
-
-        if (g_pendingInputs.size() >= 64) {
-            g_pendingInputs.pop_front();
-        }
-
-        g_pendingInputs.push_back({ source, down, now });
-    }
-
-    bool takeRecentPhysicalInput(bool down, int& source) {
-        const auto now = Clock::now();
-
-        while (!g_pendingInputs.empty() &&
-               now - g_pendingInputs.front().time > std::chrono::milliseconds(200)) {
-            g_pendingInputs.pop_front();
-        }
-
-        // Use the newest recent physical event with the matching press/release
-        // state. Keyboard controller events are filtered before entering this queue.
-        auto match = g_pendingInputs.end();
-        for (auto it = g_pendingInputs.begin(); it != g_pendingInputs.end(); ++it) {
-            if (it->down == down &&
-                now - it->time <= std::chrono::milliseconds(150)) {
-                match = it;
-            }
-        }
-
-        if (match == g_pendingInputs.end()) {
-            return false;
-        }
-
-        source = match->source;
-        g_pendingInputs.erase(match);
-        return true;
-    }
 }
 
 class InputViewerOverlay : public CCNode {
@@ -255,53 +201,6 @@ public:
 };
 
 // --------------------------------------------------
-// Collect real keyboard and mouse events.
-// On Windows, controller-generated keyboard events have an empty native field.
-// --------------------------------------------------
-
-$execute {
-    auto keyboardListener = KeyboardInputEvent().listen(
-        [](cocos2d::enumKeyCodes key, KeyboardInputData& data) {
-            if (data.action == KeyboardInputData::Action::Repeat) {
-                return ListenerResult::Propagate;
-            }
-
-            const bool isPhysicalKeyboard =
-                data.native.code != 0 || data.native.extra != 0;
-
-            if (!isPhysicalKeyboard) {
-                return ListenerResult::Propagate;
-            }
-
-            rememberPhysicalInput(
-                static_cast<int>(key),
-                data.action == KeyboardInputData::Action::Press
-            );
-
-            return ListenerResult::Propagate;
-        }
-    );
-    keyboardListener.leak();
-
-    auto mouseListener = MouseInputEvent().listen(
-        [](MouseInputData& data) {
-            // GD's normal mouse jump input is the left mouse button.
-            if (data.button != MouseInputData::Button::Left) {
-                return ListenerResult::Propagate;
-            }
-
-            rememberPhysicalInput(
-                -1,
-                data.action == MouseInputData::Action::Press
-            );
-
-            return ListenerResult::Propagate;
-        }
-    );
-    mouseListener.leak();
-}
-
-// --------------------------------------------------
 // Attach the overlay to gameplay and reset per-attempt statistics.
 // --------------------------------------------------
 
@@ -335,28 +234,29 @@ class $modify(InputViewerPlayLayer, PlayLayer) {
         if (g_overlay) {
             g_overlay->resetStats();
         }
-        g_pendingInputs.clear();
         PlayLayer::resetLevel();
     }
 
     void onQuit() {
         g_overlay = nullptr;
-        g_pendingInputs.clear();
         PlayLayer::onQuit();
     }
 };
 
 // --------------------------------------------------
-// Only count gameplay jump presses that match a recent physical event.
+// Count gameplay jump inputs from every supported input device.
+// GJBaseGameLayer::handleButton is the common gameplay path after Geometry Dash
+// maps keyboard, mouse, controller and touchscreen inputs to a jump action.
 // --------------------------------------------------
 
 class $modify(InputViewerBaseLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
-        if (button == 1 && isPlayer1 && g_overlay) {
-            int source = 0;
-            if (takeRecentPhysicalInput(down, source)) {
-                g_overlay->registerInput(source, down);
-            }
+        if (button == 1 && g_overlay) {
+            // Keep Player 1 and Player 2 press states separate. The Up Arrow is
+            // commonly assigned to Player 2, and touch/controller input can
+            // also be routed through either player's gameplay button.
+            const int source = isPlayer1 ? 1 : 2;
+            g_overlay->registerInput(source, down);
         }
 
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
