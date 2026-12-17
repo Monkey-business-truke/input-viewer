@@ -8,14 +8,14 @@
     },
     "id": "monkey-business.input-viewer",
     "name": "Input Viewer",
-    "version": "v1.0.1",
+    "version": "v1.1.0",
     "developer": "Monkey Business",
-    "description": "Minimal dark-mode jump input overlay with configurable position, scale, and CPS display.",
-"tags": [
-    "utility",
-    "interface",
-    "offline"
-],
+    "description": "Minimal Geometry Dash input viewer with customizable themes, position, scale, and CPS display.",
+    "tags": [
+        "utility",
+        "interface",
+        "offline"
+    ],
     "dependencies": {
         "geode.node-ids": ">=v1.23.3"
     },
@@ -64,6 +64,25 @@
             "description": "Show or hide the rolling one-second CPS counter.",
             "type": "bool",
             "default": true
+        },
+        "theme": {
+            "name": "Color Theme",
+            "description": "Choose the input viewer color palette.",
+            "type": "string",
+            "default": "Pitch Black",
+            "one-of": [
+                "Pitch Black",
+                "Strawberry",
+                "Navy Blue",
+                "Light Mode",
+                "Forest Green"
+            ]
         }
+    },
+    "resources": {
+        "sprites": [
+            "resources/keycap-border.png",
+            "resources/keycap-fill.png"
+        ]
     }
 }

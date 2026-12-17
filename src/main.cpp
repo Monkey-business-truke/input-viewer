@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -15,12 +16,59 @@ class InputViewerOverlay;
 namespace {
     using Clock = std::chrono::steady_clock;
     InputViewerOverlay* g_overlay = nullptr;
+
+    struct ThemePalette {
+        ccColor3B background;
+        ccColor3B border;
+        ccColor3B foreground;
+    };
+
+    ThemePalette getThemePalette(std::string const& name) {
+        if (name == "Strawberry") {
+            return {
+                ccc3(42, 10, 22),
+                ccc3(242, 91, 132),
+                ccc3(255, 224, 235)
+            };
+        }
+        if (name == "Navy Blue") {
+            return {
+                ccc3(8, 23, 46),
+                ccc3(83, 151, 235),
+                ccc3(221, 237, 255)
+            };
+        }
+        if (name == "Light Mode") {
+            return {
+                ccc3(244, 246, 249),
+                ccc3(49, 63, 82),
+                ccc3(18, 27, 42)
+            };
+        }
+        if (name == "Forest Green") {
+            return {
+                ccc3(11, 31, 20),
+                ccc3(91, 181, 123),
+                ccc3(225, 247, 231)
+            };
+        }
+
+        // Pitch Black is the default theme.
+        return {
+            ccc3(5, 7, 10),
+            ccc3(113, 127, 145),
+            ccc3(237, 243, 250)
+        };
+    }
+
 }
 
 class InputViewerOverlay : public CCNode {
 private:
-    CCLayerColor* m_border = nullptr;
-    CCLayerColor* m_fill = nullptr;
+    // UHD PNG sprites provide a soft alpha edge, avoiding the jagged edges
+    // produced by drawing the squircle as a hard-edged polygon.
+    CCSprite* m_border = nullptr;
+    CCSprite* m_fill = nullptr;
     CCLabelTTF* m_arrow = nullptr;
     CCLabelTTF* m_totalCount = nullptr;
     CCLabelTTF* m_cps = nullptr;
@@ -28,28 +76,64 @@ private:
     std::deque<Clock::time_point> m_pressTimes;
     std::unordered_set<int> m_heldInputs;
     std::uint64_t m_totalPresses = 0;
+
     float m_appliedScale = -1.f;
+    std::string m_appliedTheme;
+    bool m_appliedActive = false;
+    bool m_hasAppliedAppearance = false;
 
     void refreshAppearance() {
         const bool active = !m_heldInputs.empty();
+        const std::string themeName =
+            Mod::get()->getSettingValue<std::string>("theme");
+
+        if (
+            m_hasAppliedAppearance &&
+            themeName == m_appliedTheme &&
+            active == m_appliedActive
+        ) {
+            return;
+        }
+
+        const ThemePalette palette = getThemePalette(themeName);
+
+        // Pressing inverts the keycap's fill and foreground colours.
+        const ccColor3B outerColor = active
+            ? palette.background
+            : palette.border;
+        const ccColor3B fillColor = active
+            ? palette.foreground
+            : palette.background;
+        const ccColor3B glyphColor = active
+            ? palette.background
+            : palette.foreground;
 
         if (m_border) {
-            m_border->setColor(active ? ccc3(135, 238, 255) : ccc3(210, 232, 240));
-            m_border->setOpacity(active ? 255 : 120);
+            m_border->setColor(outerColor);
+            m_border->setOpacity(255);
         }
 
         if (m_fill) {
-            m_fill->setColor(active ? ccc3(18, 57, 72) : ccc3(13, 18, 27));
-            m_fill->setOpacity(active ? 245 : 225);
+            m_fill->setColor(fillColor);
+            m_fill->setOpacity(255);
         }
 
         if (m_arrow) {
-            m_arrow->setOpacity(active ? 255 : 155);
+            m_arrow->setColor(glyphColor);
+            m_arrow->setOpacity(255);
+        }
+        if (m_totalCount) {
+            m_totalCount->setColor(glyphColor);
+            m_totalCount->setOpacity(255);
+        }
+        if (m_cps) {
+            m_cps->setColor(palette.foreground);
+            m_cps->setOpacity(220);
         }
 
-        if (m_totalCount) {
-            m_totalCount->setOpacity(active ? 255 : 190);
-        }
+        m_appliedTheme = themeName;
+        m_appliedActive = active;
+        m_hasAppliedAppearance = true;
     }
 
     void updateSettingsAndPosition() {
@@ -61,8 +145,6 @@ private:
         );
         const bool showCps = Mod::get()->getSettingValue<bool>("show-cps");
 
-        // Scale the root node so the keycap, arrow, total count, and CPS label
-        // all retain their proportions.
         if (scale != m_appliedScale) {
             this->setScale(scale);
             m_appliedScale = scale;
@@ -72,7 +154,6 @@ private:
             m_cps->setVisible(showCps);
         }
 
-        // Percentages describe the bottom-left corner of the scaled widget.
         const auto content = this->getContentSize();
         const float maxX = std::max(0.f, winSize.width - content.width * scale);
         const float maxY = std::max(0.f, winSize.height - content.height * scale);
@@ -99,50 +180,49 @@ public:
             return false;
         }
 
-        // Overall footprint: keycap plus the CPS label below it.
-        this->setContentSize({ 40.f, 72.f });
+        // Widget footprint includes the optional CPS label below the keycap.
+        this->setContentSize({ 52.f, 78.f });
         this->setAnchorPoint({ 0.f, 0.f });
         this->ignoreAnchorPointForPosition(false);
 
-        // Two nested rectangles create a crisp, compact keycap.
-        m_border = CCLayerColor::create(ccc4(210, 240, 255, 255), 38.f, 46.f);
+        // These are UHD sprites with transparent antialiased squircle edges.
+        // Geode generates HD/SD variants from the source PNGs during the build.
+        m_border = CCSprite::create("keycap-border.png"_spr);
         if (!m_border) {
+            log::error("Input Viewer: failed to load keycap-border.png");
             return false;
         }
-        m_border->setPosition({ 1.f, 20.f });
+        m_border->setPosition({ 26.f, 52.f });
         this->addChild(m_border, 0);
 
-        m_fill = CCLayerColor::create(ccc4(13, 18, 27, 225), 34.f, 42.f);
+        m_fill = CCSprite::create("keycap-fill.png"_spr);
         if (!m_fill) {
+            log::error("Input Viewer: failed to load keycap-fill.png");
             return false;
         }
-        m_fill->setPosition({ 3.f, 22.f });
+        m_fill->setPosition({ 26.f, 52.f });
         this->addChild(m_fill, 1);
 
-        // Use explicit UTF-8 bytes so the arrow survives Windows editor encodings.
+        // Explicit UTF-8 bytes avoid Windows source-file encoding issues.
         m_arrow = CCLabelTTF::create("\xE2\x86\x91", "Segoe UI Symbol", 23.f);
         if (!m_arrow) {
             return false;
         }
-        m_arrow->setColor(ccc3(238, 250, 255));
-        m_arrow->setPosition({ 20.f, 51.f });
+        m_arrow->setPosition({ 26.f, 58.f });
         this->addChild(m_arrow, 2);
 
         m_totalCount = CCLabelTTF::create("0", "Arial", 11.f);
         if (!m_totalCount) {
             return false;
         }
-        m_totalCount->setColor(ccc3(238, 250, 255));
-        m_totalCount->setPosition({ 20.f, 32.f });
+        m_totalCount->setPosition({ 26.f, 40.f });
         this->addChild(m_totalCount, 2);
 
-        m_cps = CCLabelTTF::create("0 CPS", "Arial", 11.f);
+        m_cps = CCLabelTTF::create("0 CPS", "Arial", 10.f);
         if (!m_cps) {
             return false;
         }
-        m_cps->setColor(ccc3(235, 245, 250));
-        m_cps->setOpacity(215);
-        m_cps->setPosition({ 20.f, 8.f });
+        m_cps->setPosition({ 26.f, 11.f });
         this->addChild(m_cps, 2);
 
         this->scheduleUpdate();
@@ -157,7 +237,11 @@ public:
             if (result.second) {
                 ++m_totalPresses;
                 m_pressTimes.push_back(Clock::now());
-                m_totalCount->setString(std::to_string(m_totalPresses).c_str());
+                if (m_totalCount) {
+                    m_totalCount->setString(
+                        std::to_string(m_totalPresses).c_str()
+                    );
+                }
             }
         }
         else {
@@ -185,8 +269,10 @@ public:
     void update(float) override {
         const auto now = Clock::now();
 
-        while (!m_pressTimes.empty() &&
-               now - m_pressTimes.front() >= std::chrono::seconds(1)) {
+        while (
+            !m_pressTimes.empty() &&
+            now - m_pressTimes.front() >= std::chrono::seconds(1)
+        ) {
             m_pressTimes.pop_front();
         }
 
@@ -195,15 +281,12 @@ public:
             m_cps->setString(cpsText.c_str());
         }
 
-        // Read the saved Geode settings continuously so changes apply immediately.
         updateSettingsAndPosition();
+        refreshAppearance();
     }
 };
 
-// --------------------------------------------------
 // Attach the overlay to gameplay and reset per-attempt statistics.
-// --------------------------------------------------
-
 class $modify(InputViewerPlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
@@ -243,18 +326,12 @@ class $modify(InputViewerPlayLayer, PlayLayer) {
     }
 };
 
-// --------------------------------------------------
 // Count gameplay jump inputs from every supported input device.
-// GJBaseGameLayer::handleButton is the common gameplay path after Geometry Dash
-// maps keyboard, mouse, controller and touchscreen inputs to a jump action.
-// --------------------------------------------------
-
+// handleButton is the common gameplay path after the game maps device input
+// to a jump action. Keep the two player states separate for dual-player levels.
 class $modify(InputViewerBaseLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
         if (button == 1 && g_overlay) {
-            // Keep Player 1 and Player 2 press states separate. The Up Arrow is
-            // commonly assigned to Player 2, and touch/controller input can
-            // also be routed through either player's gameplay button.
             const int source = isPlayer1 ? 1 : 2;
             g_overlay->registerInput(source, down);
         }
