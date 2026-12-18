@@ -8,9 +8,9 @@
     },
     "id": "monkey-business.input-viewer",
     "name": "Input Viewer",
-    "version": "v1.1.0",
+    "version": "v1.2.1",
     "developer": "Monkey Business",
-    "description": "Minimal Geometry Dash input viewer with customizable themes, position, scale, and CPS display.",
+    "description": "Minimal Geometry Dash input viewer with customizable keycap shapes, themes, position, scale, and CPS display.",
     "tags": [
         "utility",
         "interface",
@@ -77,12 +77,30 @@
                 "Light Mode",
                 "Forest Green"
             ]
+        },
+        "shape": {
+            "name": "Keycap Shape",
+            "description": "Choose the shape of the input viewer keycap.",
+            "type": "string",
+            "default": "Squircle",
+            "one-of": [
+                "Squircle",
+                "Rounded Square",
+                "Square",
+                "Circle"
+            ]
         }
     },
     "resources": {
         "sprites": [
             "resources/keycap-border.png",
-            "resources/keycap-fill.png"
+            "resources/keycap-fill.png",
+            "resources/keycap-border-rounded-square.png",
+            "resources/keycap-fill-rounded-square.png",
+            "resources/keycap-border-square.png",
+            "resources/keycap-fill-square.png",
+            "resources/keycap-border-circle.png",
+            "resources/keycap-fill-circle.png"
         ]
     }
 }

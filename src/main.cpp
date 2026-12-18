@@ -1,6 +1,8 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/ui/GeodeUI.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -79,16 +81,71 @@ private:
 
     float m_appliedScale = -1.f;
     std::string m_appliedTheme;
+    std::string m_appliedShape;
     bool m_appliedActive = false;
     bool m_hasAppliedAppearance = false;
+
+    CCSprite* createShapeSprite(bool border, std::string const& shape) {
+        if (shape == "Circle") {
+            return border
+                ? CCSprite::create("keycap-border-circle.png"_spr)
+                : CCSprite::create("keycap-fill-circle.png"_spr);
+        }
+        if (shape == "Square") {
+            return border
+                ? CCSprite::create("keycap-border-square.png"_spr)
+                : CCSprite::create("keycap-fill-square.png"_spr);
+        }
+        if (shape == "Rounded Square") {
+            return border
+                ? CCSprite::create("keycap-border-rounded-square.png"_spr)
+                : CCSprite::create("keycap-fill-rounded-square.png"_spr);
+        }
+        // Squircle uses the original antialiased assets.
+        return border
+            ? CCSprite::create("keycap-border.png"_spr)
+            : CCSprite::create("keycap-fill.png"_spr);
+    }
+
+    void applyShape(std::string const& shape) {
+        if (shape == m_appliedShape && m_border && m_fill) {
+            return;
+        }
+
+        auto* newBorder = createShapeSprite(true, shape);
+        auto* newFill = createShapeSprite(false, shape);
+        if (!newBorder || !newFill) {
+            log::error("Input Viewer: failed to load keycap shape assets");
+            return;
+        }
+
+        newBorder->setPosition({26.f, 52.f});
+        newFill->setPosition({26.f, 52.f});
+        if (m_border) {
+            m_border->removeFromParentAndCleanup(true);
+        }
+        if (m_fill) {
+            m_fill->removeFromParentAndCleanup(true);
+        }
+        m_border = newBorder;
+        m_fill = newFill;
+        this->addChild(m_border, 0);
+        this->addChild(m_fill, 1);
+        m_appliedShape = shape;
+    }
 
     void refreshAppearance() {
         const bool active = !m_heldInputs.empty();
         const std::string themeName =
             Mod::get()->getSettingValue<std::string>("theme");
+        const std::string shapeName =
+            Mod::get()->getSettingValue<std::string>("shape");
 
+        const bool shapeChanged = shapeName != m_appliedShape;
+        applyShape(shapeName);
         if (
             m_hasAppliedAppearance &&
+            !shapeChanged &&
             themeName == m_appliedTheme &&
             active == m_appliedActive
         ) {
@@ -132,6 +189,7 @@ private:
         }
 
         m_appliedTheme = themeName;
+        m_appliedShape = shapeName;
         m_appliedActive = active;
         m_hasAppliedAppearance = true;
     }
@@ -233,15 +291,17 @@ public:
 
     void registerInput(int source, bool down) {
         if (down) {
-            const auto result = m_heldInputs.insert(source);
-            if (result.second) {
-                ++m_totalPresses;
-                m_pressTimes.push_back(Clock::now());
-                if (m_totalCount) {
-                    m_totalCount->setString(
-                        std::to_string(m_totalPresses).c_str()
-                    );
-                }
+            // Count every press event delivered by Geometry Dash. The held-input
+            // set is only for the pressed visual state; using its insert result
+            // to gate counting can discard valid rapid presses above high CPS.
+            m_heldInputs.insert(source);
+            ++m_totalPresses;
+            m_pressTimes.push_back(Clock::now());
+
+            if (m_totalCount) {
+                m_totalCount->setString(
+                    std::to_string(m_totalPresses).c_str()
+                );
             }
         }
         else {
@@ -337,5 +397,45 @@ class $modify(InputViewerBaseLayer, GJBaseGameLayer) {
         }
 
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
+    }
+};
+
+
+// Provide settings access only from the in-level pause menu.
+class $modify(InputViewerPauseLayer, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+
+        auto winSize = CCDirector::get()->getWinSize();
+        auto menu = CCMenu::create();
+        if (!menu) {
+            return;
+        }
+        // Use the same bottom-right placement as the main-menu entry.
+        menu->setPosition({ 0.f, 0.f });
+        menu->setID("input-viewer-pause-menu");
+
+        auto sprite = ButtonSprite::create(
+            "Input Viewer", "goldFont.fnt", "GJ_button_05.png", 0.55f
+        );
+        if (!sprite) {
+            return;
+        }
+        sprite->setScale(0.7f);
+
+        auto button = CCMenuItemSpriteExtra::create(
+            sprite, this, menu_selector(InputViewerPauseLayer::onInputViewerSettings)
+        );
+        if (!button) {
+            return;
+        }
+        button->setID("input-viewer-pause-settings-button");
+        button->setPosition({winSize.width - 105.f, 42.f});
+        menu->addChild(button);
+        this->addChild(menu, 100);
+    }
+
+    void onInputViewerSettings(CCObject*) {
+        geode::openSettingsPopup(Mod::get());
     }
 };
